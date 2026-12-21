@@ -27,7 +27,8 @@ nada, y si finance no contesta el sistema del cliente anda igual. Se publica en 
 `exports` con `"."` (navegador) y `"./deno"` (la resolución de subpaths `npm:` en Supabase Edge está
 verificada: finance ya despliega `npm:react@18.3.1/jsx-runtime`); clave en `Authorization: Bearer`,
 nunca en la URL; sin `sendBeacon`; la huella la calcula el server; el SDK redacta PII como
-**primera línea** (la segunda es finance); sin dependencias; ≤ 4 KB gzip la entrada del navegador.
+**primera línea** (la segunda es finance); sin dependencias; ≤ 4 KB gzip la entrada del navegador
+(4,25 KB desde la 0.1.6: D7, ver esa sección).
 
 **Decididas por Mariano (27-sep):**
 
@@ -375,3 +376,26 @@ servicios y el vocabulario de códigos están en producción desde el 21/22-nov 
   La compuerta de los pasos 8, 9, 11 y 12 del plan de finance es que `npm view @eiaifactory/monitor@0.1.5`
   responda.
 - **Siguen pendientes** la optimización de `procesar()` y D7.
+
+## 0.1.6 — lo que tira una extensión del navegador no se reporta (21-dic-2026)
+
+Origen: el problema 72b09fb3 de FretCL Middleware en producción. Una extensión del Edge de un
+comercio fallaba cada 2,5 s en todas las pantallas del portal (`TypeError … reading 'M_ID'`, con todo
+el stack en `chrome-extension://…/executors/200.js`). Llegaron 260 eventos de un solo dispositivo. El
+robot lo dio por resuelto sin arreglo el 10-dic, y el build siguiente lo reabrió como regresión.
+- **El hueco.** El SDK escucha `error` y `unhandledrejection` en `window`, que también reciben lo
+  que inyecta una extensión. Y `ignorar` mira sólo el mensaje, así que el cliente no tenía cómo
+  filtrarlo por el stack.
+- **`deExtension(stack)`** (`src/core/esperado.ts`): da verdadero si el stack tiene al menos una URL y
+  todas terminan en `extension://`. Eso cubre Chrome y Edge, Firefox y Safari. Basta una URL de otra
+  cosa para que se reporte: una extensión que envuelve `fetch` deja su frame, pero el error es del
+  bundle del sistema. Sin URLs no hay prueba, y también se reporta. Se aplica en `procesar()`, junto
+  a `ignorar`, sobre el stack ya normalizado. Sólo lo usa el navegador.
+- **D7: el presupuesto del entry pasa de 4096 a 4352 B gzip (4,25 KB), por decisión de Mariano.** El
+  filtro más chico que se probó, dos regex, suma 40 B: `dist/browser.js` pasa de 4093 a 4133 B. Con
+  4,25 KB quedan 219 B, que alcanzan también para los +78 B del paquete H si se retoma.
+- **Compatible hacia atrás.** Sin cambio de API ni de contrato con finance. Lo único que cambia es
+  que un evento cuyo stack es entero de extensión deja de salir del dispositivo.
+- **Falta:** el tag `v0.1.6`, que lo empuja Mariano. Después, subir la versión en FretCL (con la
+  línea `Monitor:` de 72b09fb3) y en los demás clientes.
+- **Sigue pendiente** la optimización de `procesar()`.

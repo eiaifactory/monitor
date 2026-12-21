@@ -8,7 +8,7 @@
 import { deserializar, encolar, serializar, crearCola, type Cola } from '../core/cola';
 import { MAX_EVENTOS_POR_LOTE, URL_FINANCE, type ValorContexto } from '../core/contrato';
 import { ESPERAS_MS, armarLote, postear, type Resultado } from '../core/envio';
-import { esEsperado, ignorado } from '../core/esperado';
+import { deExtension, esEsperado, ignorado } from '../core/esperado';
 import { nuevoId } from '../core/id';
 import { armarEvento } from '../core/normalizar';
 
@@ -296,7 +296,7 @@ function procesar(): void {
           user_agent: navigator.userAgent,
           contexto: { ...x.contexto, ...x.extra?.contexto },
         });
-        if (ignorado(e.mensaje, cfg.ignorar)) continue;
+        if (ignorado(e.mensaje, cfg.ignorar) || deExtension(e.stack)) continue;
         const r = encolar(c, e, x.t, cfg.maxBuffer, cfg.maxPorMinuto);
         log(r, e.mensaje);
         if (r !== 'tope_por_minuto') agregados++;

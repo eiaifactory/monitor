@@ -205,6 +205,9 @@ Decisión del spec: los rechazos de negocio y los `toast.error` no son incidente
 - **401 / 403**: sesión vencida o sin permiso. También los `Auth*` de Supabase con status 4xx
   (contraseña mal escrita, mail sin confirmar). El 401/403 de un servicio de afuera sí se reporta,
   con `reportarTercero` (0.1.5).
+- **Lo que tira una extensión del navegador** (0.1.6): todas las URLs del stack son de extensión
+  (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`…). Si el stack trae una sola
+  URL del sistema, o ninguna, se reporta.
 - Lo que el cliente declare en `ignorar` (texto contenido en el mensaje, o una regex).
 
 ## Frenos del lado del cliente
@@ -237,7 +240,7 @@ qué se guarda:
 - en la ruta y el stack cambia por `:id` los uuid y los segmentos de 4+ dígitos (`/clientes/12345`);
 - una `ocurrido_at` fuera de `[llegada − 7 días, llegada + 5 min]` se reemplaza por la hora de llegada.
 
-El SDK no lo hace todavía: no entra en el presupuesto de 4 KB del navegador (ver
+El SDK no lo hace todavía: en octubre no entraba en el presupuesto del navegador (ver
 `docs/historia/PLAN-SDK.md`).
 
 ## El contrato HTTP v1
@@ -403,7 +406,7 @@ npm run build
 npm run tamano
 ```
 
-`tamano` falla si la entrada del navegador pasa de **4 KB gzip** (presupuesto del spec).
+`tamano` falla si la entrada del navegador pasa de **4,25 KB gzip** (4352 B: presupuesto del spec, D7).
 Publicar es crear un tag `vX.Y.Z` igual a la versión de `package.json`: el workflow `publish.yml`
 publica en npm con provenance.
 
