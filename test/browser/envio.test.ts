@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOPES } from '../../src/core/contrato';
 import { CLAVE, T0, URL_PRUEBA, fetchMock, iniciado, lotes, ok, responder } from './ayuda';
 
+// El del Monitor 72b09fb3 (FretCL, Edge 158): una extensión que falla cada 2 s en todas las pantallas.
+const STACK_EXTENSION = `TypeError: Cannot read properties of undefined (reading 'M_ID')
+    at M (chrome-extension://nimlmejbmnecnaghgmbahmbaddhjbecg/executors/200.js:1:761)
+    at u (chrome-extension://nimlmejbmnecnaghgmbahmbaddhjbecg/executors/200.js:1:1442)`;
+// Una extensión que envuelve `fetch` deja su frame, pero el error es del bundle del sistema.
+const STACK_MIXTO = `TypeError: x is undefined
+    at cobrar (https://hub.fretcl.test/assets/Caja-1a2b3c.js:1:200)
+    at window.fetch (chrome-extension://abcdefghijabcdefghijabcdefghijab/inject.js:3:10)`;
+
 const errores = (n: number, prefijo = 'e') => Array.from({ length: n }, (_, i) => new Error(`${prefijo}${i}`));
 
 describe('cuándo sale un lote', () => {
@@ -271,6 +280,26 @@ describe('listeners globales', () => {
       [undefined, 'Script error.'],
     ]);
     expect(lotes()[0][2].stack).toBe('at https://cdn.x/a.js:1:9');
+  });
+
+  it('no manda lo que tiró una extensión del navegador; lo del sistema que pasa por una, sí', async () => {
+    await iniciado();
+    const deLaExtension = Object.assign(new TypeError("Cannot read properties of undefined (reading 'M_ID')"), {
+      stack: STACK_EXTENSION,
+    });
+    window.dispatchEvent(new ErrorEvent('error', { error: deLaExtension }));
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        message: 'Uncaught Error',
+        filename: 'chrome-extension://nimlmejbmnecnaghgmbahmbaddhjbecg/executors/200.js',
+        lineno: 1,
+        colno: 761,
+      }),
+    );
+    const delSistema = Object.assign(new TypeError('x is undefined'), { stack: STACK_MIXTO });
+    window.dispatchEvent(new ErrorEvent('error', { error: delSistema }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(lotes().flat().map((e) => e.mensaje)).toEqual(['x is undefined']);
   });
 
   it('no pisa los handlers que ya tenía la página', async () => {

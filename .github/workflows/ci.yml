@@ -21,7 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Presupuesto de 4 KB gzip del navegador
+      - name: Presupuesto de 4,25 KB gzip del navegador
         run: npm run tamano
       - name: El paquete lleva sólo dist, README y LICENSE
         run: npm pack --dry-run

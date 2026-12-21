@@ -26,6 +26,16 @@ export function esEsperado(error: unknown): boolean {
 }
 
 /**
+ * El error lo tiró una extensión del navegador del usuario, no el sistema: todas las URLs del stack
+ * son de extensión (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`…, todas
+ * terminan en `extension://`). Una sola URL de otra cosa (el bundle del sistema, aunque la
+ * extensión lo envuelva) y se reporta. Sin URLs no hay prueba, y también se reporta.
+ */
+export function deExtension(stack = ''): boolean {
+  return /:\/\//.test(stack) && !/(?<!extension):\/\//.test(stack);
+}
+
+/**
  * Lo que el cliente declara que no quiere ver: un texto (contenido en el mensaje) o una regex.
  * `search` y no `test`: una regex con `/g` guarda estado entre llamadas y fallaría una de cada dos.
  */
