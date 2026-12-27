@@ -51,7 +51,7 @@ export function initMonitor(o: OpcionesServidor): Monitor {
   let enCurso: Promise<void> | undefined;
 
   const intentar = (eventos: Evento[]) =>
-    postear({ url: o.url ?? URL_FINANCE, clave: o.clave ?? '', eventos, timeoutMs: TIMEOUT_MS });
+    postear({ url: o.url ?? URL_FINANCE, clave: o.clave ?? '', body: { eventos }, timeoutMs: TIMEOUT_MS });
 
   async function mandar(): Promise<void> {
     let limite = MAX_EVENTOS_POR_LOTE;

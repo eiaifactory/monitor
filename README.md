@@ -1,7 +1,8 @@
 # @eiaifactory/monitor
 
 Manda los errores de un sistema de cliente al Monitor de EI AI Factory, sin que el usuario final
-lo note.
+lo note. Desde la 0.2.0 también manda **el uso** (qué pantallas se abren y qué filtros se ven y se
+tocan), por una entrada aparte: ver [Uso](#uso-020).
 
 Este README **es el contrato**: el SDK es una forma de emitir, pero cualquier cosa que sepa hacer
 un `POST` con JSON y una clave emite igual (un `curl` en un workflow, un `net.http_post` desde un
@@ -385,16 +386,185 @@ select cron.schedule('<nombre-del-job>', '0 3 * * *', $$select app.run_job('app.
 El esquema `app` tiene que existir y no estar expuesto por la API. La clave va al vault de cada
 ambiente: `select vault.create_secret('<clave>', 'monitor_clave');`.
 
+## Uso (0.2.0)
+
+Qué pantallas se abren y qué filtros se ven y se tocan, para que finance diga quién usa el sistema y
+qué no toca nadie. Es **otra entrada** (`@eiaifactory/monitor/uso`), con su propio endpoint
+(`monitor-uso`) y su propio presupuesto de tamaño (2 KB gzip). La de errores no cambia: un sistema
+puede tener una, la otra o las dos. Usa la misma clave del Monitor del navegador. La lista de personas
+no: esa pide la **clave de servidor** del ambiente, que vive sólo en el vault de la base del cliente
+(abajo).
+
+La regla es la misma: **invisible para el usuario final**. Cada función retorna enseguida, no lanza,
+no escribe en la consola (salvo `debug: true`) y no toca la red ni el `localStorage` en el mismo
+tick. Si finance no contesta, el sistema anda igual: el uso se puede perder, la pantalla nunca.
+
+```ts
+// src/main.tsx
+import { initUso } from '@eiaifactory/monitor/uso';
+
+initUso({
+  clave: import.meta.env.VITE_MONITOR_CLAVE,
+  release: import.meta.env.VITE_RELEASE,
+  // El mapa del sistema (secciones, pantallas, acciones). Se carga sólo si finance lo pide.
+  mapa: () => import('./lib/uso/mapa.json').then((m) => m.default),
+});
+```
+
+```ts
+// Donde se resuelve la sesión, junto al setUsuario de errores. Un id opaco, nunca un email.
+import { limpiarUsuarioUso, setUsuarioUso } from '@eiaifactory/monitor/uso';
+
+setUsuarioUso({ id: session.user.id, rol: perfil.rol });
+// Al cerrar sesión:
+limpiarUsuarioUso();
+```
+
+**Las pantallas, con React Router.** La pantalla es el **patrón** de la ruta (`/clientes/:id`), no la
+URL: ni ids ni query. Un componente montado una vez dentro del router:
+
+```tsx
+import { useEffect } from 'react';
+import { matchRoutes, useLocation } from 'react-router-dom';
+import { visita } from '@eiaifactory/monitor/uso';
+import { rutas } from './rutas';
+
+export function MedirUso() {
+  const { pathname, search } = useLocation();
+  const patron =
+    (matchRoutes(rutas, pathname) ?? [])
+      .map((m) => m.route.path ?? '')
+      .join('/')
+      .replace(/\/+/g, '/') || '/';
+  const pestana = new URLSearchParams(search).get('tab') ?? undefined;
+  // Depende del patrón, no de la URL: pasar de /clientes/1 a /clientes/2 no es otra visita.
+  useEffect(() => visita(patron, pestana), [patron, pestana]);
+  return null;
+}
+```
+
+**Los filtros del kit.** `muestra` al montar (el filtro se dibujó) y `filtro` al cambiar (se tocó),
+con la etiqueta, **nunca el valor**:
+
+```tsx
+import { filtro, muestra } from '@eiaifactory/monitor/uso';
+
+export function FilterSelect({ label, onChange, ...props }: FilterSelectProps) {
+  useEffect(() => muestra(label), [label]);
+  return (
+    <Select
+      {...props}
+      onValueChange={(v) => {
+        filtro(label); // «Estado», no «Estado: pagado»
+        onChange(v);
+      }}
+    />
+  );
+}
+```
+
+Una acción con nombre, donde pasa: `accion('Exportar')`.
+
+| Función | Qué hace |
+|---|---|
+| `initUso({ clave, url?, release?, mapa?, debug? })` | Una vez por página; las siguientes se ignoran. Sin clave, o fuera del navegador (SSR, Deno, tests), no hace nada nunca más. |
+| `setUsuarioUso({ id, rol? })` / `limpiarUsuarioUso()` | Quién usa el sistema. **Sin usuario no se anota nada.** |
+| `visita(pantalla, pestana?)` | Se abrió una pantalla (o una pestaña de ella). |
+| `muestra(nombre)` | Se dibujó un filtro. Viaja una vez por sesión, pantalla y nombre. |
+| `filtro(nombre)` | Se tocó un filtro. |
+| `accion(nombre)` | Pasó una acción con nombre. |
+| `flushUso()` | Manda lo pendiente ya. Nunca rechaza. |
+
+`muestra`, `filtro` y `accion` van con la pantalla (y la pestaña) de la última `visita`.
+
+### Cómo cuenta
+
+- **Sesión.** Vive en `localStorage` (`eiai_uso_sesion`: `{ id, t, u }`, con la última actividad y
+  el usuario). Empieza una nueva si no hay, si pasaron más de 30 min sin actividad o si cambió la
+  persona (la caja que deja una cajera y toma otra). Empezar una sesión manda una `entrada`, con la
+  pantalla en la que está. Las pestañas del mismo navegador comparten la sesión; recargar no es
+  entrar de nuevo. Si el storage está bloqueado, la sesión sigue en memoria por esa carga.
+- **Dispositivo.** `eiai_monitor_dispositivo`, la misma llave que la entrada de errores.
+- **Antirruido.** Una `visita` igual a la anterior (misma pantalla y pestaña) dentro de 2 s no viaja:
+  es el doble efecto de React StrictMode. Una `muestra` viaja una vez por sesión, pantalla y nombre.
+- **La visita que llega antes que el usuario.** Si la ruta se dibuja antes de que resuelva la sesión
+  (los efectos de los hijos corren antes que los del provider), esa pantalla se anota cuando llega
+  `setUsuarioUso`. Lo mismo si cambia la persona en la misma pantalla.
+- **Envío.** En memoria, hasta 200 (lo que sobra, lo más viejo, se pierde). Sale a los 30 s de lo
+  primero que se anotó, o al juntar 20, en lotes de hasta 50; al irse de la página (`pagehide`, o la
+  pestaña pasa a segundo plano), sale ya, con `keepalive`. Timeout de 3 s.
+
+### Privacidad
+
+- **Nunca un email.** Un `@` en cualquier texto del evento (usuario, rol, pantalla, pestaña, nombre,
+  release) y ese evento no sale del dispositivo. Un `usuario_id` con `@` no manda nada.
+- **Nunca lo tipeado.** Un buscador manda `filtro('Buscar')`, sin el texto.
+- **Nunca el valor de un filtro.** La etiqueta (`Estado`), no lo elegido (`pagado`).
+- **Nunca la URL.** La pantalla es el patrón; igual, finance cambia por `:id` los uuid y los
+  segmentos de 4+ dígitos.
+- **El nombre de la persona no sale del navegador.** Lo manda la base del cliente (`personas`, abajo).
+
+### El contrato de `monitor-uso` v1
+
+**Endpoint.** `POST https://qoyskdjcjyjxcnhruhni.supabase.co/functions/v1/monitor-uso` (`url` lo
+cambia). `Authorization: Bearer <clave>` y `Content-Type: application/json`, como la ingesta de
+errores. El cuerpo trae **una sola** de estas llaves:
+
+- `{ "eventos": [ … ] }`: **hasta 50 eventos** y 60 KB por POST.
+- `{ "mapa": { … }, "release": "…" }`: el mapa que devuelve `mapa()`, tal cual. Sale una vez por
+  carga de la página y sólo si finance lo pidió. Con la clave del navegador, finance **sólo suma** lo
+  que no estaba: una etiqueta, una sección o las tareas atadas de algo que ya existe se cambian con
+  la clave de servidor.
+- `{ "personas": [ … ] }`: la lista de personas (nombre y rol, sin mail). No la manda el SDK, sino
+  un cron de la base del cliente con la **clave de servidor** (`monitor_uso_clave` en el vault, se
+  genera en finance → Monitor → Proyectos y claves). Con la clave del navegador, `403`: esa clave
+  está en el bundle y cualquiera que abra el sistema la ve.
+
+| Campo del evento | Tipo | Tope | Qué es |
+|---|---|---|---|
+| `id_externo` | uuid | — | Idempotencia: un reintento no cuenta dos veces |
+| `tipo` | `entrada` · `visita` · `muestra` · `filtro` · `accion` | — | |
+| `ocurrido_at` | ISO-8601 | — | Finance la acota a `[llegada − 7 d, llegada + 5 min]` |
+| `pantalla` | string | 200 | El patrón de la ruta |
+| `pestana` | string | 60 | |
+| `nombre` | string | 80 | La etiqueta del filtro o de la acción |
+| `usuario_id` | string | 64 | Requerido. Id opaco, nunca un email |
+| `rol` | string | 64 | |
+| `sesion_id` | string | 64 | |
+| `dispositivo_id` | string | 64 | |
+| `release` | string | 64 | El sha corto del build. El SDK no lo corta: tiene que entrar |
+| `fuente` | — | — | Finance la ignora: la pone según la clave (`navegador`, o `base` con la de servidor) |
+
+El SDK corta cada texto a su tope antes de mandarlo, salvo `release`.
+
+| Status | Cuerpo | Qué hace el SDK |
+|---|---|---|
+| `202` | `{ "recibidos", "duplicados", "rechazados": [{ "i", "motivo" }], "activa", "mapa" }` | Listo. Los `rechazados` no se reintentan |
+| `202` con `activa: false` | | El uso está apagado para ese ambiente: deja de mandar y tira lo pendiente, hasta la próxima carga |
+| `202` con `mapa: 'falta'` | | Si hay `mapa`, lo carga (una vez) y manda `{ mapa, release }` (una vez). Si el cargador falla, sigue sin mapa |
+| `401` | `{ "error": "clave_invalida" }` | Se apaga hasta la próxima carga |
+| `403` | `{ "error": "personas_pide_clave_de_servidor" }` | No le pasa al SDK: sólo responde a `personas` con la clave del navegador |
+| `429` | `{ "error": "cuota_excedida" }` + `Retry-After` | Espera `Retry-After` (hasta 60 s; si el navegador no lo puede leer, hasta el próximo minuto) y reintenta una vez |
+| `413` | | Parte el lote a la mitad, una vez |
+| `5xx`, red caída o 3 s sin respuesta | | Reintenta una vez a los 2 s |
+| `400` y otros `4xx` | | Descarta el lote |
+
+Cada lote tiene **una sola segunda oportunidad**: el reintento o las dos mitades. Si vuelve a
+fallar, se pierde. A diferencia de los errores, el uso no se guarda en el storage para mandarlo en
+la próxima carga.
+
 ## Qué NO hace
 
 - **Sin sourcemaps**: el stack llega minificado; se agrupa igual por frame normalizado.
-- **Sin breadcrumbs, performance ni session replay.** Errores, nada más.
+- **Sin breadcrumbs, performance ni session replay.** La entrada de errores manda errores; la de uso,
+  sólo lo que el sistema le pide (pantallas, filtros y acciones con nombre): no mira clics ni teclas
+  por su cuenta.
 - **No reintenta los eventos que finance rechaza** en un `202` (`rechazados`): un evento inválido
   no se arregla reenviándolo.
 - **Varias pestañas comparten la cola guardada**: la última que guarda gana. Se puede perder algo
   pendiente de una pestaña que se cierra dentro de los 2 s de otra; el resto ya salió.
-- **El envío al irse es un intento**: si el navegador no deja salir el `keepalive`, sale en la
-  próxima carga del mismo dispositivo.
+- **El envío al irse es un intento**: si el navegador no deja salir el `keepalive`, los errores salen
+  en la próxima carga del mismo dispositivo; el uso pendiente se pierde.
 
 ## Desarrollo
 
@@ -406,7 +576,9 @@ npm run build
 npm run tamano
 ```
 
-`tamano` falla si la entrada del navegador pasa de **4,25 KB gzip** (4352 B: presupuesto del spec, D7).
+`tamano` falla si una entrada del navegador pasa de su presupuesto: la de errores (`dist/browser.js`)
+de **4,25 KB gzip** (4352 B: presupuesto del spec, D7) y la de uso (`dist/uso.js`) de **2 KB gzip**
+(2048 B, desde la 0.2.0).
 Publicar es crear un tag `vX.Y.Z` igual a la versión de `package.json`: el workflow `publish.yml`
 publica en npm con provenance.
 

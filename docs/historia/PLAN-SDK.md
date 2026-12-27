@@ -399,3 +399,40 @@ robot lo dio por resuelto sin arreglo el 10-dic, y el build siguiente lo reabri�
 - **Falta:** el tag `v0.1.6`, que lo empuja Mariano. Después, subir la versión en FretCL (con la
   línea `Monitor:` de 72b09fb3) y en los demás clientes.
 - **Sigue pendiente** la optimización de `procesar()`.
+
+## 0.2.0 — la entrada de uso (27-dic-2026)
+
+Sale del paso 1 de `docs/historia/PLAN-MONITOR-USO.md` de finance (spec: `SPEC-MONITOR-USO.md`). Finance
+arma en paralelo el endpoint `monitor-uso`, con la misma clave del Monitor.
+
+- **Entrada nueva `./uso`** (`src/uso/index.ts`, `dist/uso.js`): `initUso`, `setUsuarioUso`,
+  `limpiarUsuarioUso`, `visita`, `muestra`, `filtro`, `accion` y `flushUso`. Manda qué pantallas se
+  abren y qué filtros se ven y se tocan. Sin clave o sin usuario no anota nada; un `@` en cualquier
+  texto deja ese evento en el dispositivo. El contrato está en el README («Uso») y en
+  `src/uso/contrato.ts`, copiado del plan de finance.
+- **Presupuesto propio: 2.048 B gzip.** `scripts/tamano.mjs` mide las dos entradas, cada una con el
+  suyo; el de errores (4.352 B) no se toca. Para entrar, la de uso:
+  - no tiene una etapa ociosa aparte: cada llamada arma el evento en memoria y el storage (sesión,
+    dispositivo), el filtro de `@`, las muestras repetidas y el envío corren juntos en el timer de
+    envío (30 s, al juntar 20, o al irse);
+  - le da a cada lote **una sola segunda oportunidad**: el reintento (429, red o 5xx) o las dos
+    mitades de un 413;
+  - lleva los números en `const enum` (el build los pone en su lugar) y loguea con `debug` sólo las
+    respuestas;
+  - no corta `release` (el sha corto entra en los 64 del contrato).
+  Con todo eso pesa 2.041 B: quedan 7. Un cambio que la agrande tiene que sacar algo de otro lado.
+- **La sesión guarda también el usuario** (`{ id, t, u }`). El plan decía `{ id, t }`: sin el usuario,
+  la cajera que toma la caja que dejó otra seguía la sesión de la anterior, sin `entrada` propia.
+- **La visita que llega antes que el usuario se anota cuando llega.** Los efectos de los hijos corren
+  antes que los del provider: el `visita` de la primera pantalla llegaba antes que `setUsuarioUso` y
+  se perdía. Ahora `setUsuarioUso` anota la pantalla actual si todavía no estaba anotada para esa persona.
+- **`core/envio` se generalizó sin mover la entrada de errores.** `Envio` lleva `body` (el cuerpo tal
+  cual) en vez de `eventos`, y `debug` es también por donde `./uso` lee el 202 (`activa`, `mapa`). Los
+  dos nombres se eligieron midiendo: con `cuerpo` o con un `ver` nuevo, `dist/browser.js` crecía de 1 a
+  4 B; así queda en 4.133 B gzip, lo mismo que la 0.1.6, y manda exactamente el mismo cuerpo. `./deno`
+  sólo cambia el nombre del campo.
+- **Compatible hacia atrás.** La entrada de errores y `./deno` no cambian de API ni de contrato.
+- **Falta:** el tag `v0.2.0` (publica `publish.yml`) y, en finance, que `monitor-uso` exista en cada
+  ambiente antes de que un cliente prenda `initUso`. Mientras finance no lo prenda, el endpoint contesta
+  `activa: false` y el SDK se calla hasta la próxima carga.
+

@@ -352,7 +352,7 @@ async function mandar(keepalive: boolean): Promise<Resultado | undefined> {
     const r = await postear({
       url: cfg.url,
       clave: cfg.clave,
-      eventos: lote.map((i) => i.e),
+      body: { eventos: lote.map((i) => i.e) },
       timeoutMs: TIMEOUT_MS,
       keepalive,
       debug: cfg.debug ? log : undefined,
