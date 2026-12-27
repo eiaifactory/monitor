@@ -8,7 +8,7 @@
 // 30 s, al juntar 20, o al irse de la página. Nada de acá lanza ni se muestra, y si finance no
 // contesta el sistema del cliente anda igual: el uso se puede perder, la pantalla nunca.
 //
-// El bundle tiene presupuesto propio (2 KB gzip, `scripts/tamano.mjs`): por eso los números van en
+// El bundle tiene presupuesto propio (2112 B gzip, `scripts/tamano.mjs`): por eso los números van en
 // `const enum`, que el build reemplaza por su valor.
 
 import { postear, type Resultado } from '../core/envio';
@@ -275,13 +275,20 @@ async function enviar(keepalive?: boolean): Promise<void> {
 /**
  * Un lote, con una sola segunda oportunidad: un 413 lo parte a la mitad, y un 429, la red caída o
  * un 5xx lo reintentan (el 429 tras `Retry-After`, hasta 60 s; lo demás tras 2 s). Si falla de
- * nuevo (también cada mitad), se pierde: es uso, no un error que haya que ver. Nunca rechaza.
+ * nuevo (también cada mitad), se pierde: es uso, no un error que haya que ver. Si tampoco hubo
+ * respuesta la segunda vez, además se calla hasta la próxima carga: no junta nada sin conexión ni
+ * le insiste a un finance que todavía no tiene la función. Nunca rechaza.
  */
 async function subir(lote: EventoUso[], keepalive?: boolean, segunda?: boolean): Promise<void> {
   try {
     if (apagado) return;
-    const r = await post({ eventos: lote }, keepalive);
-    if (segunda) return;
+    const [r, mudo] = await post({ eventos: lote }, keepalive);
+    if (segunda) {
+      // Tampoco contestó la segunda vez: red caída, CORS (la función todavía no existe en ese
+      // finance) o 3 s sin respuesta. Se calla hasta la próxima carga, sin insistir.
+      if (mudo) apagar();
+      return;
+    }
     if (r.r === 'partir' && lote.length > 1) {
       const m = lote.length >> 1;
       await subir(lote.slice(0, m), keepalive, true);
@@ -299,8 +306,9 @@ async function subir(lote: EventoUso[], keepalive?: boolean, segunda?: boolean):
  * Un POST a `monitor-uso`. Del 202 lee si finance apagó el uso de este ambiente (`activa: false`)
  * o si le falta el mapa de esta versión (`mapa: 'falta'`): entonces lo carga y lo manda, una vez.
  */
-async function post(body: object, keepalive?: boolean): Promise<Resultado> {
+async function post(body: object, keepalive?: boolean): Promise<[Resultado, boolean]> {
   let respuesta: unknown;
+  let estado: unknown;
   const r = await postear({
     url: cfg!.url,
     clave: cfg!.clave,
@@ -309,10 +317,12 @@ async function post(body: object, keepalive?: boolean): Promise<Resultado> {
     keepalive,
     debug: (status, cuerpo) => {
       log(status, cuerpo);
+      estado = status;
       respuesta = cuerpo;
     },
   });
-  if (r.r === 'apagar') apagar();
+  // 401, o 404: ese finance todavía no tiene `monitor-uso`. Insistir no sirve; hasta la próxima carga.
+  if (r.r === 'apagar' || estado === 404) apagar();
   else if (r.r === 'ok') {
     let j: { activa?: unknown; mapa?: unknown } | undefined;
     try {
@@ -334,11 +344,12 @@ async function post(body: object, keepalive?: boolean): Promise<Resultado> {
       if (mapa) await post({ mapa, release: cfg!.release });
     }
   }
-  return r;
+  // Sin status: no hubo respuesta (red, CORS o el plazo).
+  return [r, typeof estado != 'number'];
 }
 
 /**
- * `401` o `activa: false`: insistir es martillar a finance para nada. Hasta la próxima carga. Con
+ * `401`, `404`, `activa: false` o dos veces sin respuesta: insistir es martillar a finance para nada. Hasta la próxima carga. Con
  * `debug`, el motivo ya se vio en la respuesta.
  */
 function apagar(): void {
