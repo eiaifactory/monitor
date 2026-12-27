@@ -432,7 +432,24 @@ arma en paralelo el endpoint `monitor-uso`, con la misma clave del Monitor.
   4 B; así queda en 4.133 B gzip, lo mismo que la 0.1.6, y manda exactamente el mismo cuerpo. `./deno`
   sólo cambia el nombre del campo.
 - **Compatible hacia atrás.** La entrada de errores y `./deno` no cambian de API ni de contrato.
-- **Falta:** el tag `v0.2.0` (publica `publish.yml`) y, en finance, que `monitor-uso` exista en cada
-  ambiente antes de que un cliente prenda `initUso`. Mientras finance no lo prenda, el endpoint contesta
-  `activa: false` y el SDK se calla hasta la próxima carga.
+- **Publicada** con el tag `v0.2.0` el 27-dic-2026.
+
+## 0.2.1 — la entrada de uso se calla si finance no la tiene (27-dic-2026)
+
+Lo pidió el coordinador antes de abrir los PR de Fratelli y Marín: si el `/promover` de un cliente llega
+antes que `monitor-uso` a la producción de finance, el navegador le pega a una función que no existe.
+Antes, un 404 descartaba ese lote y el SDK seguía mandando cada 30 s; un error de CORS (la función que
+no existe no contesta el preflight) reintentaba cada lote una vez.
+
+- **`404` apaga la entrada hasta la próxima carga**, como el `401`. Sin reintento.
+- **Sin respuesta dos veces seguidas** (red caída, CORS o los 3 s del plazo, en el lote y en su
+  reintento) también la apaga hasta la próxima carga: no junta nada sin conexión ni insiste. Un `5xx`
+  no: ahí finance contestó, y el lote se pierde como antes.
+- Nada de esto escribe en la consola (sin `debug`) ni deja un rechazo suelto: test en
+  `test/uso/regla0.test.ts`. La consola del navegador igual muestra el pedido que falló: eso lo
+  escribe el navegador, no el SDK.
+- El presupuesto de `dist/uso.js` pasa de 2048 a 2112 B gzip (queda en 2072 B). `dist/browser.js` no
+  cambia (4133 B).
+- **Sigue valiendo el orden:** primero `monitor-uso` en la producción de finance, después el `/promover`
+  del cliente. Esto es la red por si el orden falla.
 

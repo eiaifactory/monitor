@@ -244,7 +244,7 @@ describe('qué hace con cada respuesta de monitor-uso', () => {
     expect(lotes()[lotes().length - 1].map((e) => e.tipo)).toEqual(['accion']);
   });
 
-  it('red caída: lo mismo, un reintento a los 2 s', async () => {
+  it('red caída o CORS (sin respuesta): un reintento a los 2 s y, si tampoco contesta, se calla hasta la próxima carga', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
     const uso = await iniciado();
     uso.visita('/ventas');
@@ -252,8 +252,40 @@ describe('qué hace con cada respuesta de monitor-uso', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await flush;
+
+    // Lo que se anote después no se junta ni sale, aunque vuelva la red.
+    fetchMock.mockImplementation(aceptado());
+    uso.visita('/caja');
+    uso.accion('Exportar');
+    await uso.flushUso();
+    window.dispatchEvent(new Event('pagehide'));
     await vi.advanceTimersByTimeAsync(5 * MIN);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('red caída una sola vez: el reintento sale y el uso sigue', async () => {
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')));
+    fetchMock.mockImplementation(aceptado());
+    const uso = await iniciado();
+    uso.visita('/ventas');
+    const flush = uso.flushUso();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flush;
+    uso.accion('Exportar');
+    await uso.flushUso();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('404 (ese finance todavía no tiene monitor-uso): se calla hasta la próxima carga, sin reintentar', async () => {
+    fetchMock.mockImplementation(responder(404, '{"code":"NOT_FOUND","message":"Requested function was not found"}'));
+    const uso = await iniciado();
+    uso.visita('/ventas');
+    await uso.flushUso();
+    uso.visita('/caja');
+    await uso.flushUso();
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('sin respuesta en 3 s: corta (aborta el fetch) y reintenta a los 2 s', async () => {

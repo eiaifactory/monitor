@@ -117,6 +117,33 @@ describe('nunca lanza, nunca se nota', () => {
     for (const c of consola) expect(c).not.toHaveBeenCalled();
   });
 
+  it('con un 404 o sin respuesta (CORS, red): ni consola, ni rechazos sueltos que el Monitor tome como error', async () => {
+    const consola = ['debug', 'log', 'info', 'warn', 'error'].map((m) => vi.spyOn(console, m as 'log'));
+    const sueltos: unknown[] = [];
+    const anotar = (e: PromiseRejectionEvent) => sueltos.push(e.reason);
+    window.addEventListener('unhandledrejection', anotar);
+    try {
+      for (const responde of [
+        () => Promise.resolve(new Response('{"message":"Requested function was not found"}', { status: 404 })),
+        () => Promise.reject(new TypeError('Failed to fetch')),
+      ]) {
+        fetchMock.mockImplementation(responde);
+        const uso = await iniciado();
+        uso.visita('/ventas');
+        const flush = uso.flushUso();
+        await vi.advanceTimersByTimeAsync(2000);
+        await flush;
+        uso.visita('/caja');
+        await uso.flushUso();
+      }
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      window.removeEventListener('unhandledrejection', anotar);
+    }
+    for (const c of consola) expect(c).not.toHaveBeenCalled();
+    expect(sueltos).toEqual([]);
+  });
+
   it('con debug, cada respuesta va a console.debug', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const uso = await iniciado({ debug: true });

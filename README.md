@@ -390,7 +390,7 @@ ambiente: `select vault.create_secret('<clave>', 'monitor_clave');`.
 
 Qué pantallas se abren y qué filtros se ven y se tocan, para que finance diga quién usa el sistema y
 qué no toca nadie. Es **otra entrada** (`@eiaifactory/monitor/uso`), con su propio endpoint
-(`monitor-uso`) y su propio presupuesto de tamaño (2 KB gzip). La de errores no cambia: un sistema
+(`monitor-uso`) y su propio presupuesto de tamaño (2112 B gzip). La de errores no cambia: un sistema
 puede tener una, la otra o las dos. Usa la misma clave del Monitor del navegador. La lista de personas
 no: esa pide la **clave de servidor** del ambiente, que vive sólo en el vault de la base del cliente
 (abajo).
@@ -543,10 +543,11 @@ El SDK corta cada texto a su tope antes de mandarlo, salvo `release`.
 | `202` con `activa: false` | | El uso está apagado para ese ambiente: deja de mandar y tira lo pendiente, hasta la próxima carga |
 | `202` con `mapa: 'falta'` | | Si hay `mapa`, lo carga (una vez) y manda `{ mapa, release }` (una vez). Si el cargador falla, sigue sin mapa |
 | `401` | `{ "error": "clave_invalida" }` | Se apaga hasta la próxima carga |
+| `404` | | Ese finance todavía no tiene `monitor-uso`: se apaga hasta la próxima carga, sin reintentar (0.2.1) |
 | `403` | `{ "error": "personas_pide_clave_de_servidor" }` | No le pasa al SDK: sólo responde a `personas` con la clave del navegador |
 | `429` | `{ "error": "cuota_excedida" }` + `Retry-After` | Espera `Retry-After` (hasta 60 s; si el navegador no lo puede leer, hasta el próximo minuto) y reintenta una vez |
 | `413` | | Parte el lote a la mitad, una vez |
-| `5xx`, red caída o 3 s sin respuesta | | Reintenta una vez a los 2 s |
+| `5xx`, red caída o 3 s sin respuesta | | Reintenta una vez a los 2 s. Si la segunda vez tampoco hay respuesta (red, CORS o el plazo; no un 5xx), se apaga hasta la próxima carga: no junta nada sin conexión (0.2.1) |
 | `400` y otros `4xx` | | Descarta el lote |
 
 Cada lote tiene **una sola segunda oportunidad**: el reintento o las dos mitades. Si vuelve a
@@ -577,8 +578,8 @@ npm run tamano
 ```
 
 `tamano` falla si una entrada del navegador pasa de su presupuesto: la de errores (`dist/browser.js`)
-de **4,25 KB gzip** (4352 B: presupuesto del spec, D7) y la de uso (`dist/uso.js`) de **2 KB gzip**
-(2048 B, desde la 0.2.0).
+de **4,25 KB gzip** (4352 B: presupuesto del spec, D7) y la de uso (`dist/uso.js`) de **2112 B gzip**
+(2048 B en la 0.2.0; la 0.2.1 sumó callarse ante un 404 o sin respuesta).
 Publicar es crear un tag `vX.Y.Z` igual a la versión de `package.json`: el workflow `publish.yml`
 publica en npm con provenance.
 
