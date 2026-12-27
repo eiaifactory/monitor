@@ -1,12 +1,22 @@
-// El presupuesto del spec: la entrada del navegador pesa ≤ 4,25 KB gzip (D7, 0.1.6). Corre después del build.
+// Los presupuestos del spec, uno por entrada del navegador. Corre después del build.
+// - `dist/browser.js` (errores): ≤ 4,25 KB gzip (D7, 0.1.6).
+// - `dist/uso.js` (uso, 0.2.0): ≤ 2 KB gzip. Es otra entrada y otro presupuesto: el uso no le
+//   come margen a los errores, ni al revés.
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const PRESUPUESTO = 4352;
-const bytes = gzipSync(readFileSync(new URL('../dist/browser.js', import.meta.url)), { level: 9 }).length;
+const PRESUPUESTOS = [
+  ['dist/browser.js', 4352],
+  ['dist/uso.js', 2048],
+];
 
-console.log(`dist/browser.js: ${bytes} B gzip (presupuesto ${PRESUPUESTO} B)`);
-if (bytes > PRESUPUESTO) {
-  console.error(`Se pasó del presupuesto por ${bytes - PRESUPUESTO} B.`);
-  process.exit(1);
+let pasados = 0;
+for (const [archivo, presupuesto] of PRESUPUESTOS) {
+  const bytes = gzipSync(readFileSync(new URL(`../${archivo}`, import.meta.url)), { level: 9 }).length;
+  console.log(`${archivo}: ${bytes} B gzip (presupuesto ${presupuesto} B)`);
+  if (bytes > presupuesto) {
+    console.error(`${archivo} se pasó del presupuesto por ${bytes - presupuesto} B.`);
+    pasados++;
+  }
 }
+if (pasados) process.exit(1);

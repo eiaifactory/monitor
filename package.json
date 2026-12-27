@@ -1,7 +1,7 @@
 {
   "name": "@eiaifactory/monitor",
-  "version": "0.1.6",
-  "description": "Manda los errores de un sistema de cliente al Monitor de EI AI Factory, sin que el usuario final lo note.",
+  "version": "0.2.0",
+  "description": "Manda los errores y el uso de un sistema de cliente al Monitor de EI AI Factory, sin que el usuario final lo note.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -16,6 +16,10 @@
     "./deno": {
       "types": "./dist/deno.d.ts",
       "default": "./dist/deno.js"
+    },
+    "./uso": {
+      "types": "./dist/uso.d.ts",
+      "default": "./dist/uso.js"
     }
   },
   "files": [

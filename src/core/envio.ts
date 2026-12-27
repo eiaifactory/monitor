@@ -1,6 +1,10 @@
 // El envío: armar un lote que finance acepte, mandarlo, y traducir la respuesta a qué hacer.
 // Nada de acá lanza ni deja una promesa sin atajar: un fallo propio que llegue a
 // `unhandledrejection` lo capturaría el mismo SDK, y eso es un bucle en el navegador del cliente.
+//
+// Lo usan las dos ingestas: la de errores (`monitor-ingesta`, entradas `.` y `./deno`) y, desde la
+// 0.2.0, la de uso (`monitor-uso`, entrada `./uso`). Por eso el cuerpo viaja tal cual lo arma
+// quien llama, y la respuesta se puede mirar con `debug`.
 
 import { MAX_BYTES_LOTE, MAX_EVENTOS_POR_LOTE, type Evento } from './contrato';
 
@@ -61,10 +65,17 @@ export function decidir(status: number, retryAfter: string | null, ahora: number
 export interface Envio {
   url: string;
   clave: string;
-  eventos: Evento[];
+  /** El cuerpo del POST, tal cual: `{ eventos }` en las dos ingestas, o `{ mapa, release }` en la de uso. */
+  body: object;
   timeoutMs: number;
   /** Sólo al irse de la página: la petición sobrevive a la pestaña. */
   keepalive?: boolean;
+  /**
+   * Mira el envío por dentro: `(status, cuerpo de la respuesta)` cuando hubo respuesta, y
+   * `('timeout')` o `('sin respuesta', error)` cuando no. La entrada de errores lo pasa sólo con
+   * `debug: true`, para loguear (de ahí el nombre); la de uso lo pasa siempre, porque del 202 lee
+   * `activa` y `mapa`. Se llama igual que antes a propósito: `dist/browser.js` no crece ni un byte.
+   */
   debug?: (...a: unknown[]) => void;
 }
 
@@ -88,7 +99,7 @@ export async function postear(o: Envio): Promise<Resultado> {
         const res = await fetch(o.url, {
           method: 'POST',
           headers: { authorization: `Bearer ${o.clave}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ eventos: o.eventos }),
+          body: JSON.stringify(o.body),
           keepalive: !!o.keepalive,
           signal: ctrl?.signal,
         });

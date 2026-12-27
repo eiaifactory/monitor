@@ -77,7 +77,7 @@ describe('postear', () => {
     const fetch = vi.fn(async () => new Response('{"recibidos":1,"duplicados":0,"rechazados":[]}', { status: 202 }));
     vi.stubGlobal('fetch', fetch);
     const e = evento();
-    expect(await postear({ ...base, eventos: [e] })).toEqual({ r: 'ok' });
+    expect(await postear({ ...base, body: { eventos: [e] } })).toEqual({ r: 'ok' });
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(base.url);
     expect(url).not.toContain('eiai_mon');
@@ -87,22 +87,33 @@ describe('postear', () => {
     expect(init.keepalive).toBe(false);
   });
 
+  it('el cuerpo viaja tal cual, y debug ve el status y la respuesta (0.2.0: así lee ./uso el 202)', async () => {
+    const fetch = vi.fn(async () => new Response('{"recibidos":0,"activa":true,"mapa":"ok"}', { status: 202 }));
+    vi.stubGlobal('fetch', fetch);
+    const debug = vi.fn();
+    const body = { mapa: { version: 1 }, release: 'a1b2c3d' };
+    expect(await postear({ ...base, body, debug })).toEqual({ r: 'ok' });
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual(body);
+    expect(debug).toHaveBeenCalledWith(202, '{"recibidos":0,"activa":true,"mapa":"ok"}');
+  });
+
   it('lee Retry-After cuando el server lo expone', async () => {
     vi.stubGlobal('fetch', async () => new Response('{"error":"cuota_excedida"}', { status: 429, headers: { 'Retry-After': '12' } }));
-    expect(await postear({ ...base, eventos: [evento()] })).toEqual({ r: 'cuota', esperaMs: 12_000 });
+    expect(await postear({ ...base, body: { eventos: [evento()] } })).toEqual({ r: 'cuota', esperaMs: 12_000 });
   });
 
   it('red caída, fetch inexistente o timeout: reintentar, sin lanzar', async () => {
     vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch'); });
-    expect(await postear({ ...base, eventos: [evento()] })).toEqual({ r: 'reintentar' });
+    expect(await postear({ ...base, body: { eventos: [evento()] } })).toEqual({ r: 'reintentar' });
 
     vi.stubGlobal('fetch', undefined);
-    expect(await postear({ ...base, eventos: [evento()] })).toEqual({ r: 'reintentar' });
+    expect(await postear({ ...base, body: { eventos: [evento()] } })).toEqual({ r: 'reintentar' });
 
     vi.useFakeTimers();
     vi.stubGlobal('fetch', (_u: string, init: RequestInit) =>
       new Promise((_, rej) => init.signal!.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))));
-    const p = postear({ ...base, eventos: [evento()] });
+    const p = postear({ ...base, body: { eventos: [evento()] } });
     await vi.advanceTimersByTimeAsync(3000);
     expect(await p).toEqual({ r: 'reintentar' });
   });
