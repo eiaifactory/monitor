@@ -30,9 +30,12 @@ export function esEsperado(error: unknown): boolean {
  * son de extensión (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`…, todas
  * terminan en `extension://`). Una sola URL de otra cosa (el bundle del sistema, aunque la
  * extensión lo envuelva) y se reporta. Sin URLs no hay prueba, y también se reporta.
+ *
+ * Saca las de extensión y mira si queda otra, en vez de un lookbehind: Safari < 16.4 no lo tiene.
  */
 export function deExtension(stack = ''): boolean {
-  return /:\/\//.test(stack) && !/(?<!extension):\/\//.test(stack);
+  const resto = stack.replace(/extension:\/\//g, ' ');
+  return resto !== stack && !resto.includes('://');
 }
 
 /**
