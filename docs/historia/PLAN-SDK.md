@@ -453,3 +453,19 @@ no existe no contesta el preflight) reintentaba cada lote una vez.
 - **Sigue valiendo el orden:** primero `monitor-uso` en la producción de finance, después el `/promover`
   del cliente. Esto es la red por si el orden falla.
 
+
+## 0.2.2 — los errores de Safari anterior a 16.4 vuelven a llegar (28-dic-2026)
+
+- **El hueco.** `deExtension` (0.1.6) usaba un lookbehind, que Safari no tiene hasta la 16.4. El build
+  del cliente lo pasa a `new RegExp(…)`, así que la app no se rompe: la expresión lanza cada vez que se
+  usa, el `try/catch` por evento de `procesar()` se lo traga y el error se descarta sin aviso. Se
+  perdían casi todos los errores de esos navegadores: los que traen una URL en el stack. Desde la
+  0.1.6 hasta la 0.2.1.
+- **El arreglo.** Saca las URLs de extensión y mira si queda otra. Da lo mismo que antes en todos los
+  casos.
+- **La guarda.** `test/core/navegadores-viejos.test.ts` falla si alguna regex de `src/` usa lookbehind.
+  Hasta acá la regla estaba sólo en el comentario de `pii.ts`, y Node los entiende: ningún test se
+  enteraba.
+- **Compatible hacia atrás.** Sin cambio de API ni de contrato. `dist/browser.js` queda en 4138 B gzip
+  y `dist/uso.js` no cambia.
+- **Falta:** subir la versión en cada cliente que esté entre la 0.1.6 y la 0.2.1.
